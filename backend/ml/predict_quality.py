@@ -111,6 +111,7 @@ def predict_water_quality(
         import pandas as pd
         import numpy as np
 
+        # Encode region
         region_str = str(region or "DODOMA-ZONE").strip().upper()
         region_code = 0
         if _encoder is not None:
@@ -118,39 +119,46 @@ def predict_water_quality(
                 region_code = int(_encoder.transform([region_str])[0])
             except Exception:
                 try:
-                    region_code = int(
-                        _encoder.transform([region_str.replace("-ZONE", "").strip()])[0]
-                    )
+                    clean = region_str.replace("-ZONE", "").replace(" REGION", "").strip()
+                    region_code = int(_encoder.transform([clean])[0])
                 except Exception:
-                    region_code = 0
+                    try:
+                        classes = list(_encoder.classes_)
+                        for c in classes:
+                            if clean in str(c).upper() or str(c).upper() in clean:
+                                region_code = int(_encoder.transform([c])[0])
+                                break
+                    except Exception:
+                        region_code = 0
 
-        raw = {
-            "nitrate": float(nitrate or 0),
-            "fluoride": float(fluoride or 0),
-            "calcium": float(calcium or 0),
-            "magnesium": float(magnesium or 0),
-            "hco3": float(hco3 or 0),
-            "tds": float(tds or 0),
-            "turbidity": float(turbidity or 0),
-            "region": region_code,
-            "Region": region_code,
-            "REGION": region_code,
+        # === FIX: Tumia majina hasa yale model iliyofundishwa nayo ===
+        row = {
+            "NITRATE (PPM)": float(nitrate or 0),
+            "FLUORIDE (PPM)": float(fluoride or 0),
+            "CALCIUM Ca2+(mg/L)": float(calcium or 0),
+            "MAGNESIUM Mg2+(mg/L)": float(magnesium or 0),
+            "(HCO3-) (mg/L)": float(hco3 or 0),
+            "TDS (PPM)": float(tds or 0),
+            "TURBIDITY (NTU)": float(turbidity or 0),
+            "Region_Encoded": region_code,
         }
 
         if _columns is not None:
             cols = list(_columns)
-            row = {
-                str(c): raw.get(str(c), raw.get(str(c).lower(), 0)) for c in cols
-            }
+            # hakikisha columns zote zipo
+            for c in cols:
+                if c not in row:
+                    row[c] = 0
             X = pd.DataFrame([row], columns=cols)
         else:
-            X = pd.DataFrame([raw])
+            X = pd.DataFrame([row])
 
         preds = _model.predict(X)
         arr = np.array(preds).ravel()
         ph = float(arr[0]) if len(arr) > 0 else 7.0
         conductivity = float(arr[1]) if len(arr) > 1 else 300.0
         hardness = float(arr[2]) if len(arr) > 2 else 150.0
+
     except Exception as e:
         logger.exception("predict failed: %s", e)
         return _fallback()
