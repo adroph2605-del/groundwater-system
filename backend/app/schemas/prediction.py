@@ -1,5 +1,6 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from typing import Optional, Any, List
+
 
 class PredictionCreate(BaseModel):
     latitude: Optional[float] = None
@@ -24,8 +25,13 @@ class PredictionCreate(BaseModel):
     rainfall: Optional[float] = None
     rock_type: Optional[str] = None
 
+
 class PredictionOut(BaseModel):
     id: Optional[int] = None
+    user_id: Optional[int] = None
+    user_email: Optional[str] = None
+    user_name: Optional[str] = None
+
     water_potential: Optional[str] = None
     potential: Optional[str] = None
     depth: Optional[Any] = None
@@ -36,6 +42,7 @@ class PredictionOut(BaseModel):
     expected_yield: Optional[str] = None
     water_quality: Optional[str] = None
     ph: Optional[float] = None
+    ph_range: Optional[str] = None
     salinity: Optional[str] = None
     total_hardness: Optional[float] = None
     conductivity: Optional[float] = None
@@ -46,7 +53,10 @@ class PredictionOut(BaseModel):
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     region: Optional[str] = None
+    created_at: Optional[str] = None
 
     class Config:
         from_attributes = True
+
+
 PredictionResponse = PredictionOut
