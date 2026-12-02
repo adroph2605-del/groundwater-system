@@ -1,38 +1,60 @@
 from ml.predict_quality import predict_water_quality
 from ml.predict_geology import predict_geology, geology_available
 
+
+def _num(payload, key, default):
+    v = payload.get(key)
+    if v is None or v == "":
+        return default
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return default
+
+
 def run_prediction(payload: dict) -> dict:
-    """
-    payload keys from API body
-    """
+    print("[predict] RECEIVED =", payload)
+
     quality = predict_water_quality(
-        nitrate=payload.get("nitrate") or 10,
-        fluoride=payload.get("fluoride") or 1.0,
-        calcium=payload.get("calcium") or 50,
-        magnesium=payload.get("magnesium") or 20,
-        hco3=payload.get("hco3") or 100,
-        tds=payload.get("tds") or 500,
-        turbidity=payload.get("turbidity") or 5,
+        nitrate=_num(payload, "nitrate", 10),
+        fluoride=_num(payload, "fluoride", 1.0),
+        calcium=_num(payload, "calcium", 50),
+        magnesium=_num(payload, "magnesium", 20),
+        hco3=_num(payload, "hco3", 100),
+        tds=_num(payload, "tds", 500),
+        turbidity=_num(payload, "turbidity", 5),
         region=payload.get("region") or "DODOMA-ZONE",
     )
 
     geo = {"geology_available": False}
-    if geology_available() and payload.get("depth_input"):
-        geo = predict_geology(
-            depth_input=payload.get("depth_input"),
-            sensor_rows=payload.get("sensor_rows"),
-        )
-    elif geology_available():
-        geo = predict_geology()
+    try:
+        if geology_available() and payload.get("depth_input"):
+            geo = predict_geology(
+                depth_input=payload.get("depth_input"),
+                sensor_rows=payload.get("sensor_rows"),
+            )
+        elif geology_available():
+            geo = predict_geology()
+    except Exception as e:
+        print("[predict] geology error:", e)
+        geo = {"geology_available": False}
 
-    # Combine for frontend card
     depth = geo.get("expected_depth") or geo.get("depth")
-    if depth is None:
-        depth = "—"
+    formation = geo.get("formation") or geo.get("rock_type")
 
-    formation = geo.get("formation") or geo.get("rock_type") or "—"
+    # Defaults when geology model is missing
+    if depth is None or depth == "" or depth == "—":
+        elev = _num(payload, "elevation", None)
+        if elev is not None and elev > 1500:
+            depth = "60 – 90 metres"
+        elif elev is not None and elev > 800:
+            depth = "40 – 70 metres"
+        else:
+            depth = "30 – 60 metres"
 
-    # Simple potential heuristic from quality
+    if not formation or formation == "—":
+        formation = payload.get("rock_type") or "Fractured / weathered basement (est.)"
+
     ph = quality["ph"]
     hard = quality["total_hardness"]
     if 6.5 <= ph <= 8.5 and hard < 300:
@@ -59,7 +81,7 @@ def run_prediction(payload: dict) -> dict:
         "salinity": quality["salinity"],
         "total_hardness": quality["total_hardness"],
         "conductivity": quality["conductivity"],
-        "ph_category": quality["ph_category"],
+        "ph_category": quality.get("ph_category"),
         "confidence": conf,
         "recommendation": quality["recommendation"],
         "geology_available": geo.get("geology_available", False),

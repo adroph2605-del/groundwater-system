@@ -6,6 +6,37 @@ from app.services.ml_service import run_prediction
 from app.repositories import prediction_repository
 
 
+def _to_out(row):
+    u = getattr(row, "user", None)
+    user_email = getattr(u, "email", None) if u else None
+    user_name = None
+    if u is not None:
+        user_name = getattr(u, "full_name", None) or getattr(u, "email", None)
+
+    return {
+        "id": row.id,
+        "user_id": row.user_id,
+        "user_email": user_email,
+        "user_name": user_name,
+        "latitude": row.latitude,
+        "longitude": row.longitude,
+        "water_potential": row.water_potential,
+        "potential": row.water_potential,
+        "expected_depth": row.expected_depth,
+        "depth": row.expected_depth,
+        "formation": row.formation,
+        "rock_type": row.rock_type,
+        "aquifer_potential": row.aquifer_potential,
+        "expected_yield": row.expected_yield,
+        "water_quality": row.water_quality,
+        "ph_range": row.ph_range,
+        "salinity": row.salinity,
+        "confidence": row.confidence,
+        "recommendation": row.recommendation,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
 def create_prediction(db: Session, user: User, body: PredictionCreate):
     payload = body.model_dump() if hasattr(body, "model_dump") else body.dict()
     ml_result = run_prediction(payload)
@@ -24,6 +55,8 @@ def create_prediction(db: Session, user: User, body: PredictionCreate):
     if not isinstance(depth, str):
         depth = str(depth)
 
+    formation = str(ml_result.get("formation") or "—")
+
     record = {
         "latitude": float(lat),
         "longitude": float(lng),
@@ -35,7 +68,7 @@ def create_prediction(db: Session, user: User, body: PredictionCreate):
             ml_result.get("water_potential") or ml_result.get("potential") or "UNKNOWN"
         ),
         "expected_depth": depth,
-        "formation": str(ml_result.get("formation") or "—"),
+        "formation": formation,
         "aquifer_potential": str(ml_result.get("aquifer_potential") or "—"),
         "expected_yield": str(ml_result.get("expected_yield") or "—"),
         "water_quality": str(ml_result.get("water_quality") or "—"),
@@ -67,15 +100,21 @@ def create_prediction(db: Session, user: User, body: PredictionCreate):
 def list_predictions(db: Session, user: User, skip: int = 0, limit: int = 50):
     role = (getattr(user, "role", None) or "user").lower()
     if role in ("super_admin", "admin"):
-        return prediction_repository.list_all(db, skip=skip, limit=limit)
-    return prediction_repository.list_by_user(db, user.id, skip=skip, limit=limit)
+        rows = prediction_repository.list_all(db, skip=skip, limit=limit)
+    else:
+        rows = prediction_repository.list_by_user(db, user.id, skip=skip, limit=limit)
+    return [_to_out(r) for r in rows]
 
 
 def get_prediction(db: Session, user: User, prediction_id: int):
     row = prediction_repository.get_by_id(db, prediction_id)
     if row is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Prediction not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Prediction not found"
+        )
     role = (getattr(user, "role", None) or "user").lower()
     if role not in ("super_admin", "admin") and row.user_id != user.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed")
-    return row
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed"
+        )
+    return _to_out(row)
